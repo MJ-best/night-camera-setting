@@ -65,6 +65,7 @@
               <span class="tc-name">은하수</span>
               <span class="tc-desc">광각으로 은하수와 풍경</span>
               <span class="tc-status"></span>
+              <span class="tc-best"></span>
             </div>
           </button>
           <button type="button" class="target-card" data-target="moon" aria-pressed="false">
@@ -73,6 +74,7 @@
               <span class="tc-name">달</span>
               <span class="tc-desc">망원으로 달 표면, 광각으로 달 풍경</span>
               <span class="tc-status"></span>
+              <span class="tc-best"></span>
             </div>
           </button>
           <button type="button" class="target-card" data-target="startrails" aria-pressed="false">
@@ -81,6 +83,7 @@
               <span class="tc-name">별궤적</span>
               <span class="tc-desc">인터벌 촬영으로 별의 원과 호</span>
               <span class="tc-status"></span>
+              <span class="tc-best"></span>
             </div>
           </button>
           <button type="button" class="target-card" data-target="meteor" aria-pressed="false">
@@ -89,6 +92,7 @@
               <span class="tc-name">유성우</span>
               <span class="tc-desc">복사점 쪽 하늘을 연속 촬영</span>
               <span class="tc-status"></span>
+              <span class="tc-best"></span>
             </div>
           </button>
           <button type="button" class="target-card" data-target="planets" aria-pressed="false">
@@ -97,6 +101,7 @@
               <span class="tc-name">행성</span>
               <span class="tc-desc">목성·토성 등 밝은 행성</span>
               <span class="tc-status"></span>
+              <span class="tc-best"></span>
             </div>
           </button>
           <button type="button" class="target-card" data-target="city" aria-pressed="false">
@@ -105,6 +110,7 @@
               <span class="tc-name">도시 야경</span>
               <span class="tc-desc">블루아워와 야경</span>
               <span class="tc-status"></span>
+              <span class="tc-best"></span>
             </div>
           </button>
         </div>
@@ -241,7 +247,7 @@
             <img class="brand-mark" src="icons/brand-mark.png" alt="" width="36" height="36" decoding="async">
             <div>
               <h2 id="appInfoTitle">앱 정보 및 개인정보 안내</h2>
-              <p class="hint">밤하늘 촬영 (NightSky Shot) · v1.0.3</p>
+              <p class="hint">밤하늘 촬영 (NightSky Shot) · v1.0.4</p>
             </div>
           </div>
           <p class="hint">위치 좌표와 나침반 센서 값은 촬영지 천문 계산과 날씨 예보 조회에만 사용되며 외부 서버에 저장·수집되지 않습니다. 카메라·장소 설정은 기기 내부에만 보관됩니다.</p>
@@ -331,7 +337,7 @@
       <div class="setup-block">
         <h3>날짜와 하늘</h3>
         <div class="row2">
-          <label for="date">촬영 날짜 (밤)<input id="date" type="date"></label>
+          <label for="date">촬영 날짜 (밤)<span class="date-field"><span class="date-display" id="dateDisplay" aria-hidden="true"></span><svg class="date-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="date" type="date"></span></label>
           <label for="bortle">하늘 밝기 (광해)<select id="bortle"></select></label>
         </div>
         <p class="hint"><span id="dateHint"></span> 광해는 모르면 시골 3, 교외 5, 도시 8.</p>

@@ -346,10 +346,9 @@ html.nv-green img {
   background: linear-gradient(to bottom, transparent 48%, color-mix(in srgb, var(--accent) 10%, var(--panel)) 100%);
 }
 .tc-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 4px;
-  align-content: start;
   padding: 8px 12px 12px;
   flex: 1;
   min-width: 0;
@@ -358,6 +357,18 @@ html.nv-green img {
 .tc-desc { color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
 .tc-status { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: auto; padding-top: 6px; font-size: 0.76rem; color: var(--muted); }
 .tc-status .pill { font-size: 0.72rem; padding: 1px 8px; }
+.tc-best {
+  display: block;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  font-size: 0.73rem;
+  line-height: 1.38;
+  color: var(--muted);
+}
+.tc-best strong { color: var(--accent); font-weight: 600; }
+.tc-best.is-now strong { color: var(--good); }
+.tc-best .tc-best-date { font-family: var(--font-mono); font-variant-numeric: tabular-nums; opacity: 0.85; }
 .setup-next { display: grid; gap: 10px; }
 .setup-summary { color: var(--muted); font-size: 0.85rem; }
 .btn.wide { width: 100%; max-width: 100%; min-width: 0; padding-block: 12px; font-size: 1rem; min-height: 46px; }
@@ -429,27 +440,82 @@ input[type='number'], input[type='text'], input[type='date'], select {
   font-size: 16px;
   line-height: 1.25;
 }
-input[type='date'] {
-  -webkit-appearance: none;
-  appearance: none;
+.date-field {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  overflow: hidden;
-  text-align: left;
-}
-input[type='date']::-webkit-date-and-time-value {
-  text-align: left;
-  margin: 0;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
-  min-height: 1.25em;
+  height: 44px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.25;
+  overflow: hidden;
+}
+.date-field:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.date-display {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.94rem;
+}
+.date-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
+  pointer-events: none;
+}
+.date-field input[type='date'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: transparent;
+  opacity: 0;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.date-field input[type='date']::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 input[type='number'] { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; font-size: 0.8rem; color: var(--muted); }
+label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; max-width: 100%; font-size: 0.8rem; color: var(--muted); }
 
 /* ── 판정 ── */
 .verdict {
@@ -518,7 +584,8 @@ label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-widt
 
 /* ── 입력 ── */
 .legend-note { color: var(--muted); font-weight: 400; font-size: 0.78rem; }
-.row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; min-width: 0; }
+@media (max-width: 340px) { .row2 { grid-template-columns: minmax(0, 1fr); } }
 .row-place { display: flex; gap: 10px; min-width: 0; }
 .row-place input, .row-place select { flex: 1; min-width: 0; }
 

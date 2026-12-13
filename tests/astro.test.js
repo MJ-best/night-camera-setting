@@ -155,3 +155,72 @@ test('복사점이 밤새 지평선 아래면 유성우 최적 시각이 없다'
   const res = astro.analyzeMeteor(n, qua);
   assert.equal(res.best, null);
 });
+
+test('날짜 차이(diffDateStr)와 다음 보름달·삭 계산', () => {
+  assert.equal(astro.diffDateStr('2026-12-12', '2026-12-23'), 11);
+  assert.equal(astro.diffDateStr('2026-12-31', '2027-01-02'), 2);
+  const n = astro.computeNight({ ...SEOUL, date: '2026-12-12' });
+  const full = astro.nextMoonTarget(n, 180);
+  assert.equal(full.isNow, false);
+  assert.ok(full.days >= 11 && full.days <= 12, `days=${full.days}`);
+  const fullNight = astro.computeNight({ ...SEOUL, date: '2026-12-23' });
+  const todayFull = astro.nextMoonTarget(fullNight, 180);
+  assert.equal(todayFull.isNow, true);
+  assert.equal(todayFull.days, 0);
+  const neu = astro.nextMoonTarget(n, 0);
+  assert.equal(neu.isNow, false);
+  assert.ok(neu.days >= 25 && neu.days <= 27, `new moon days=${neu.days}`);
+});
+
+test('행성 최적 시점: 목성 충 며칠 전에는 목성이 대표 추천으로 뽑힌다', () => {
+  const evs = astro.upcomingPlanetEvents({ dateStr: '2027-02-08', lon: SEOUL.lon });
+  assert.ok(evs.length >= 5);
+  const best = astro.pickBestPlanetEvent(evs);
+  assert.equal(best.body, 'Jupiter');
+  assert.equal(best.kind, 'opposition');
+  assert.ok(best.days >= 1 && best.days <= 3, `jupiter days=${best.days}`);
+  assert.ok(best.mag < -2.4);
+
+  const satOnly = astro.pickBestPlanetEvent(evs, 'Saturn');
+  assert.equal(satOnly.body, 'Saturn');
+  assert.equal(satOnly.kind, 'opposition');
+});
+
+test('유성우 다음 극대: 극대가 지난 뒤에는 다음 유성우를 양수 일수로 알려 준다', () => {
+  const before = astro.nextBestMeteor({ dateStr: '2026-12-12', lon: SEOUL.lon });
+  assert.equal(before.id, 'GEM');
+  assert.ok(before.days >= 1 && before.days <= 3, `GEM days=${before.days}`);
+
+  const after = astro.nextBestMeteor({ dateStr: '2026-12-16', lon: SEOUL.lon });
+  assert.notEqual(after.id, 'GEM');
+  assert.ok(after.days > 0, `next shower days=${after.days}`);
+});
+
+test('은하수 다음 최적기: 겨울엔 봄 중심부 삭, 여름 보름엔 다음 삭, 고위도 백야엔 가을 삭을 찾는다', () => {
+  const winterNight = astro.computeNight({ ...SEOUL, date: '2026-12-12' });
+  const winterBest = astro.nextBestMilkyWay({
+    ...SEOUL, dateStr: '2026-12-12', currentMw: astro.analyzeMilkyWay(winterNight),
+  });
+  assert.equal(winterBest.isNow, false);
+  assert.equal(winterBest.regionLabel, '은하수 중심');
+  assert.ok(winterBest.days > 60 && winterBest.days < 150, `winterBest=${winterBest.days}`);
+
+  const summerNew = astro.computeNight({ ...SEOUL, date: '2026-07-15' });
+  const summerNow = astro.nextBestMilkyWay({
+    ...SEOUL, dateStr: '2026-07-15', currentMw: astro.analyzeMilkyWay(summerNew),
+  });
+  assert.equal(summerNow.isNow, true);
+  assert.equal(summerNow.days, 0);
+
+  const summerFull = astro.computeNight({ ...SEOUL, date: '2026-07-29' });
+  const summerNext = astro.nextBestMilkyWay({
+    ...SEOUL, dateStr: '2026-07-29', currentMw: astro.analyzeMilkyWay(summerFull),
+  });
+  assert.equal(summerNext.isNow, false);
+  assert.ok(summerNext.days >= 12 && summerNext.days <= 16, `summerNext=${summerNext.days}`);
+
+  const highLat = astro.nextBestMilkyWay({ lat: 64.1466, lon: -21.9426, dateStr: '2026-06-15' });
+  assert.equal(highLat.isNow, false);
+  assert.equal(highLat.regionLabel, '백조자리 은하수');
+  assert.ok(highLat.days > 40 && highLat.days < 120, `highLat=${highLat.days}`);
+});

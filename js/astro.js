@@ -36,6 +36,13 @@ export function shiftDateStr(dateStr, n) {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
+/** 두 'YYYY-MM-DD' 날짜의 일수 차이 (toDateStr - fromDateStr) */
+export function diffDateStr(fromDateStr, toDateStr) {
+  const [y1, m1, d1] = fromDateStr.split('-').map(Number);
+  const [y2, m2, d2] = toDateStr.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / DAY);
+}
+
 /** 그 장소의 시간대가 이 기기와 2시간 넘게 다른가 (경도로 어림) */
 export function isFarTimeZone(lon, date = new Date()) {
   const deviceOffsetH = -date.getTimezoneOffset() / 60;
@@ -519,4 +526,253 @@ export function scanNights({ lat, lon, fromDate, count = 30, stepMin = 20 }) {
     out.push({ date: dateStr, start, moon, dark, moonless, core, band });
   }
   return out;
+}
+
+/* ────────────── 대상별 다가오는 최적 날짜 ────────────── */
+
+function fallbackNightDate(date, lon = 0) {
+  const d = new Date(date.getTime() + (lon / 15) * HOUR);
+  if (d.getUTCHours() < 12) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function angularDiffDeg(a, b) {
+  return Math.abs((((a - b + 180) % 360) + 360) % 360 - 180);
+}
+
+/** 다음 보름(180°) 또는 삭(0°) 밤까지의 일수 */
+export function nextMoonTarget(night, targetPhase, { nightDateOf } = {}) {
+  const a = lib();
+  const toNightDate = nightDateOf || ((d) => fallbackNightDate(d, night.lon));
+  const hit = a.SearchMoonPhase(targetPhase, a.MakeTime(night.start), 40);
+  if (angularDiffDeg(night.moon.phase, targetPhase) <= 7) {
+    return { dateStr: night.date, days: 0, isNow: true, time: hit ? hit.date : null };
+  }
+  if (!hit) return null;
+  const ds = toNightDate(hit.date);
+  const days = diffDateStr(night.date, ds);
+  if (days <= 0) return { dateStr: night.date, days: 0, isNow: true, time: hit.date };
+  return { dateStr: ds, days, isNow: false, time: hit.date };
+}
+
+/** 5개 밝은 행성의 다가오는 최적 관측 시점(외행성 충·금성 최대광도/최대이각·수성 최대이각) */
+export function upcomingPlanetEvents({ dateStr, lon = 0, nightDateOf } = {}) {
+  const a = lib();
+  const toNightDate = nightDateOf || ((d) => fallbackNightDate(d, lon));
+  const start = nightStart(dateStr, lon);
+  const lookback = a.MakeTime(new Date(start.getTime() - 2 * DAY));
+  const events = [];
+
+  for (const p of PLANETS) {
+    if (p.body === 'Jupiter' || p.body === 'Saturn' || p.body === 'Mars') {
+      let hit = a.SearchRelativeLongitude(a.Body[p.body], 0, lookback);
+      if (!hit) continue;
+      let ds = toNightDate(hit.date);
+      let days = diffDateStr(dateStr, ds);
+      if (days < -2) {
+        hit = a.SearchRelativeLongitude(a.Body[p.body], 0, a.MakeTime(new Date(hit.date.getTime() + 10 * DAY)));
+        if (!hit) continue;
+        ds = toNightDate(hit.date);
+        days = diffDateStr(dateStr, ds);
+      }
+      const mag = a.Illumination(a.Body[p.body], hit).mag;
+      events.push({
+        body: p.body,
+        name: p.name,
+        kind: 'opposition',
+        time: hit.date,
+        dateStr: days <= 0 ? dateStr : ds,
+        days: Math.max(0, days),
+        isNow: days <= 0,
+        mag,
+        priority: 1,
+      });
+    } else if (p.body === 'Venus') {
+      let peak = a.SearchPeakMagnitude(a.Body.Venus, lookback);
+      if (peak) {
+        let ds = toNightDate(peak.time.date);
+        let days = diffDateStr(dateStr, ds);
+        if (days < -2) {
+          peak = a.SearchPeakMagnitude(a.Body.Venus, a.MakeTime(new Date(peak.time.date.getTime() + 10 * DAY)));
+          if (peak) {
+            ds = toNightDate(peak.time.date);
+            days = diffDateStr(dateStr, ds);
+          }
+        }
+        if (peak) {
+          events.push({
+            body: 'Venus',
+            name: '금성',
+            kind: 'peakMag',
+            time: peak.time.date,
+            dateStr: days <= 0 ? dateStr : ds,
+            days: Math.max(0, days),
+            isNow: days <= 0,
+            mag: peak.mag,
+            priority: 1,
+          });
+        }
+      }
+      let el = a.SearchMaxElongation(a.Body.Venus, lookback);
+      if (el) {
+        let ds = toNightDate(el.time.date);
+        let days = diffDateStr(dateStr, ds);
+        if (days < -1) {
+          el = a.SearchMaxElongation(a.Body.Venus, a.MakeTime(new Date(el.time.date.getTime() + 10 * DAY)));
+          if (el) {
+            ds = toNightDate(el.time.date);
+            days = diffDateStr(dateStr, ds);
+          }
+        }
+        if (el) {
+          events.push({
+            body: 'Venus',
+            name: '금성',
+            kind: 'maxElong',
+            visibility: el.visibility,
+            elongation: el.elongation,
+            time: el.time.date,
+            dateStr: days <= 0 ? dateStr : ds,
+            days: Math.max(0, days),
+            isNow: days <= 0,
+            mag: a.Illumination(a.Body.Venus, el.time).mag,
+            priority: 2,
+          });
+        }
+      }
+    } else if (p.body === 'Mercury') {
+      let el = a.SearchMaxElongation(a.Body.Mercury, lookback);
+      if (el) {
+        let ds = toNightDate(el.time.date);
+        let days = diffDateStr(dateStr, ds);
+        if (days < -1) {
+          el = a.SearchMaxElongation(a.Body.Mercury, a.MakeTime(new Date(el.time.date.getTime() + 10 * DAY)));
+          if (el) {
+            ds = toNightDate(el.time.date);
+            days = diffDateStr(dateStr, ds);
+          }
+        }
+        if (el) {
+          events.push({
+            body: 'Mercury',
+            name: '수성',
+            kind: 'maxElong',
+            visibility: el.visibility,
+            elongation: el.elongation,
+            time: el.time.date,
+            dateStr: days <= 0 ? dateStr : ds,
+            days: Math.max(0, days),
+            isNow: days <= 0,
+            mag: a.Illumination(a.Body.Mercury, el.time).mag,
+            priority: 3,
+          });
+        }
+      }
+    }
+  }
+
+  events.sort((x, y) => (x.days - y.days) || (x.priority - y.priority));
+  return events;
+}
+
+/** 다가오는 행성 이벤트 중 대표 추천 시점을 고른다 */
+export function pickBestPlanetEvent(events, preferredBody = null) {
+  if (!events || !events.length) return null;
+  if (preferredBody) {
+    const mine = events.filter((e) => e.body === preferredBody);
+    if (mine.length) {
+      const bright = mine.find((e) => e.kind === 'opposition' || e.kind === 'peakMag');
+      if (bright && bright.days - mine[0].days <= 30) return bright;
+      return mine[0];
+    }
+  }
+  const majorNow = events.find((e) => e.isNow && e.body !== 'Mercury');
+  if (majorNow) return majorNow;
+  const soonest = events[0];
+  const major = events.find((e) => e.body !== 'Mercury');
+  if (soonest.body === 'Mercury' && major && (major.days <= 60 || major.days - soonest.days <= 45)) {
+    return major;
+  }
+  return soonest;
+}
+
+/** 다가오는 유성우 극대 밤(days >= 0)을 찾는다 */
+export function nextBestMeteor({ dateStr, lon = 0, nightDateOf, showerId = null } = {}) {
+  const toNightDate = nightDateOf || ((d) => fallbackNightDate(d, lon));
+  const start = nightStart(dateStr, lon);
+  const from = new Date(start.getTime() - 2 * DAY);
+  const pool = showerId ? METEOR_SHOWERS.filter((s) => s.id === showerId) : METEOR_SHOWERS;
+  const list = pool.map((sh) => {
+    let peak = nextSunLongitude(sh.peakSolarLon, from);
+    let ds = toNightDate(peak);
+    let days = diffDateStr(dateStr, ds);
+    if (days < 0) {
+      peak = nextSunLongitude(sh.peakSolarLon, new Date(peak.getTime() + 10 * DAY));
+      ds = toNightDate(peak);
+      days = diffDateStr(dateStr, ds);
+    }
+    return { ...sh, peak, dateStr: ds, days, isNow: days === 0 };
+  }).sort((x, y) => (x.days - y.days) || (y.zhr - x.zhr));
+  return list[0] || null;
+}
+
+/** 달 없는 어둠 속에서 대표 은하수 영역이 90분 이상 뜨는 다음 최적 밤(삭 무렵) */
+export function nextBestMilkyWay({ lat, lon, dateStr, nightDateOf, currentMw } = {}) {
+  const a = lib();
+  const obs = makeObserver(lat, lon);
+  const toNightDate = nightDateOf || ((d) => fallbackNightDate(d, lon));
+  const core = REGIONS_EQ.find((r) => r.id === 'core');
+  const carina = REGIONS_EQ.find((r) => r.id === 'carina');
+  const cygnus = REGIONS_EQ.find((r) => r.id === 'cygnus');
+  const gcMaxPossible = 90 - Math.abs(lat - GALACTIC_CENTER.dec);
+  const targets = lat < -20 ? [core, carina] : gcMaxPossible > 12 ? [core] : [cygnus];
+  const labelFor = (r) => (r.id === 'core' ? '은하수 중심' : `${r.short} 은하수`);
+
+  if (currentMw?.best) {
+    const mins = totalMinutes(currentMw.regionWindows || []);
+    const matched = targets.find((r) => r.id === currentMw.best.region.id);
+    if (mins >= 90 && matched) {
+      return { dateStr, days: 0, isNow: true, minutes: mins, regionLabel: labelFor(matched) };
+    }
+  }
+
+  let searchFrom = a.MakeTime(new Date(nightStart(dateStr, lon).getTime() - 2 * DAY));
+  let fallback = null;
+  for (let i = 0; i < 14; i++) {
+    const nm = a.SearchMoonPhase(0, searchFrom, 40);
+    if (!nm) break;
+    const ds = toNightDate(nm.date);
+    const days = diffDateStr(dateStr, ds);
+    searchFrom = a.MakeTime(new Date(nm.date.getTime() + 5 * DAY));
+    if (days <= 0) continue;
+    if (!fallback) fallback = { dateStr: ds, days, isNow: false, minutes: 0, regionLabel: labelFor(targets[0]), time: nm.date };
+
+    const st = nightStart(ds, lon);
+    const en = new Date(st.getTime() + DAY);
+    const t0 = a.MakeTime(st);
+    const within = (t) => (t && t.date >= st && t.date <= en ? t.date : null);
+    let dusk = within(a.SearchAltitude(a.Body.Sun, obs, -1, t0, 1, -18));
+    let dawn = within(a.SearchAltitude(a.Body.Sun, obs, +1, t0, 1, -18));
+    if (!dusk || !dawn || dawn <= dusk) {
+      dusk = within(a.SearchAltitude(a.Body.Sun, obs, -1, t0, 1, -12));
+      dawn = within(a.SearchAltitude(a.Body.Sun, obs, +1, t0, 1, -12));
+    }
+    if (!dusk || !dawn || dawn <= dusk) {
+      const midSun = bodyHorizon('Sun', a.MakeTime(new Date(st.getTime() + 12 * HOUR)), obs);
+      if (midSun.alt < -12) { dusk = st; dawn = en; }
+      else continue;
+    }
+
+    const minsById = Object.fromEntries(targets.map((r) => [r.id, 0]));
+    const step = 30;
+    for (let ms = dusk.getTime(); ms <= dawn.getTime(); ms += step * MINUTE) {
+      const frame = skyFrame(a.MakeTime(new Date(ms)), obs);
+      for (const r of targets) if (frame(r.ra, r.dec).alt > 10) minsById[r.id] += step;
+    }
+    const winner = targets.find((r) => minsById[r.id] >= 90);
+    if (winner) {
+      return { dateStr: ds, days, isNow: false, minutes: minsById[winner.id], regionLabel: labelFor(winner), time: nm.date };
+    }
+  }
+  return fallback;
 }

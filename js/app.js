@@ -126,6 +126,13 @@ function recompute() {
   };
   analysis.shower = state.shower ? astro.meteorShowerById(state.shower, state.date) : astro.findMeteorShower(state.date);
   analysis.meteor = astro.analyzeMeteor(night, analysis.shower);
+  analysis.upcoming = {
+    fullMoon: astro.nextMoonTarget(night, 180, { nightDateOf: nightDateStrAt }),
+    newMoon: astro.nextMoonTarget(night, 0, { nightDateOf: nightDateStrAt }),
+    planetEvents: astro.upcomingPlanetEvents({ dateStr: state.date, lon: state.lon, nightDateOf: nightDateStrAt }),
+    meteor: astro.nextBestMeteor({ dateStr: state.date, lon: state.lon, nightDateOf: nightDateStrAt }),
+    mw: astro.nextBestMilkyWay({ lat: state.lat, lon: state.lon, dateStr: state.date, nightDateOf: nightDateStrAt, currentMw: analysis.mw }),
+  };
   state.selected = bestTime();
   state.userTime = false;
   setupSlider();
@@ -318,6 +325,8 @@ function renderContext() {
   $('lat').value = state.lat.toFixed(4);
   $('lon').value = state.lon.toFixed(4);
   $('date').value = state.date;
+  const dateDisplay = $('dateDisplay');
+  if (dateDisplay) dateDisplay.textContent = state.date.replaceAll('-', '.');
   $('dateHint').textContent = `${formatDateStr(state.date)} 저녁부터 ${formatDateStr(astro.shiftDateStr(state.date, 1))} 새벽까지 계산해요. ${zoneDescription()}`;
   $('sensor').value = state.sensor;
   $('mp').value = state.mp;
@@ -428,7 +437,12 @@ function verdictData(t = state.target) {
     if (best) lines.push(`가장 높이 뜨는 때는 ${formatNightTime(best.t, s)} ${azimuthName(best.az)}쪽 고도 ${Math.round(best.alt)}°예요.`);
     else lines.push('어두운 시간에는 달이 거의 보이지 않아요. 다음 보름이나 낮달을 노려 보세요.');
     if (analysis.moon.lowMoon && analysis.moon.lowMoon.sunAlt < 0) lines.push(`월출 직후 ${formatNightTime(analysis.moon.lowMoon.t, s)}에는 지평선 가까이 큰 달과 풍경을 함께 담을 수 있어요.`);
-    lines.push(`다음 보름 ${formatDate(night.nextFull)} · 다음 삭 ${formatDate(night.nextNew)}`);
+    const fm = analysis.upcoming?.fullMoon;
+    const fullPart = fm?.isNow
+      ? '오늘 밤이 보름달이에요'
+      : fm ? `${fm.days}일 뒤(${formatDateStr(fm.dateStr, { weekday: false })}) 보름달이에요`
+        : `다음 보름 ${formatDate(night.nextFull)}`;
+    lines.push(`${fullPart} · 다음 삭 ${formatDate(night.nextNew)}`);
     const wins = astro.intervals(night.samples, (x) => x.moon.alt > 10 && x.sun.alt < -4);
     return { level, title: level === 'bad' ? '달 촬영이 어려운 밤' : `${m.name} 촬영`, lines, windows: wins, short: `${m.name} ${Math.round(m.illum * 100)}%` };
   }
@@ -465,8 +479,7 @@ function verdictData(t = state.target) {
     ];
     const radAlt = new Map(analysis.meteor.radiant.map((r) => [r.t.getTime(), r.alt]));
     const wins = astro.intervals(night.samples, (x) => x.sun.alt < night.darkThreshold && radAlt.get(x.t.getTime()) > 20);
-    const whenShort = days > 1.5 ? `극대 ${Math.round(days)}일 후` : days < -1.5 ? `극대 ${Math.round(-days)}일 지남` : '극대 무렵';
-    return { level, title: `${sh.name}`, lines, windows: wins, short: `${sh.name.replace(/ 유성우$/, '')} · ${whenShort}` };
+    return { level, title: `${sh.name}`, lines, windows: wins, short: `${sh.name.replace(/ 유성우$/, '')} · ZHR ${sh.zhr}` };
   }
   if (t === 'planets') {
     const vis = analysis.planets.filter((p) => p.visible);
@@ -492,6 +505,227 @@ function verdictData(t = state.target) {
 
 const LEVEL_LABEL = { good: '좋음', ok: '보통', bad: '어려움' };
 
+function shortDateStr(dateStr) {
+  const { m, d } = dateStrParts(dateStr);
+  return `${m}/${d}`;
+}
+
+/** 날씨 예보 범위(앞으로 14일) 안에서 가장 가까운 맑은 밤을 찾는다 */
+function nextClearForecastNight({ requireMoonless = false } = {}) {
+  if (!weather.rows || !night) return null;
+  for (let d = 1; d <= 14; d++) {
+    const ds = astro.shiftDateStr(state.date, d);
+    const st = astro.nightStart(ds, state.lon);
+    const from = new Date(st.getTime() + 8 * astro.HOUR);
+    const to = new Date(st.getTime() + 16 * astro.HOUR);
+    const sum = summarize(weather.rows, from, to);
+    if (!sum || sum.cloud >= 30) continue;
+    if (requireMoonless) {
+      const m = astro.moonInfo(new Date(st.getTime() + 12 * astro.HOUR));
+      if (m.illum > 0.15) continue;
+    }
+    return { dateStr: ds, days: d, cloud: Math.round(sum.cloud) };
+  }
+  return null;
+}
+
+function planetEventPhrase(ev, { detailed = false } = {}) {
+  const subj = josa(ev.name, '이', '가');
+  if (ev.kind === 'opposition') {
+    return detailed ? `${subj} 제일 밝게 떠요 (충, ${ev.mag.toFixed(1)}등급)` : `${subj} 제일 밝게 떠요`;
+  }
+  if (ev.kind === 'peakMag') {
+    return detailed ? `${subj} 제일 밝게 떠요 (${ev.mag.toFixed(1)}등급)` : `${subj} 제일 밝게 떠요`;
+  }
+  if (ev.body === 'Venus') {
+    const when = ev.visibility === 'morning' ? '새벽' : '저녁';
+    return detailed ? `${subj} ${when} 하늘에서 가장 높이 떠요 (최대 이각 ${Math.round(ev.elongation)}°)` : `${subj} 가장 높이 떠요`;
+  }
+  const when = ev.visibility === 'morning' ? '새벽' : '저녁';
+  return detailed ? `${subj} ${when} 하늘에서 가장 잘 보여요 (최대 이각 ${Math.round(ev.elongation)}°)` : `${subj} 가장 잘 보여요`;
+}
+
+/** 대상별 다가오는 최적 날짜 안내 (카드 요약 + 판정 상세 + 이동 버튼) */
+function bestDateInfo(t = state.target, { useSelected = false } = {}) {
+  const up = analysis.upcoming;
+  if (!up) return null;
+  const wx = nightWeather();
+
+  if (t === 'moon') {
+    const fm = up.fullMoon;
+    if (!fm) return null;
+    if (fm.isNow) {
+      return { days: 0, isNow: true, dateStr: state.date, lead: '오늘 밤', text: '보름달이에요', fullText: '오늘 밤이 보름달이에요.', inVerdict: true };
+    }
+    return {
+      days: fm.days,
+      isNow: false,
+      dateStr: fm.dateStr,
+      lead: `${fm.days}일 뒤`,
+      text: '보름달이에요',
+      fullText: `${fm.days}일 뒤(${formatDateStr(fm.dateStr, { weekday: false })}) 보름달이에요.`,
+      jumpLabel: `${shortDateStr(fm.dateStr)} 보름달 보기`,
+      inVerdict: true,
+    };
+  }
+
+  if (t === 'planets') {
+    const ev = astro.pickBestPlanetEvent(up.planetEvents, useSelected ? state.planet : null);
+    if (!ev) return null;
+    const cardText = planetEventPhrase(ev, { detailed: false });
+    const detailText = planetEventPhrase(ev, { detailed: true });
+    let extraNote = '';
+    if (useSelected && ev.kind === 'maxElong') {
+      const bright = up.planetEvents.find((x) => (x.kind === 'opposition' || x.kind === 'peakMag') && x.body !== ev.body);
+      if (bright) {
+        const bWhen = bright.isNow ? '지금' : `${bright.days}일 뒤(${formatDateStr(bright.dateStr, { weekday: false })})`;
+        extraNote = ` ${bWhen} ${planetEventPhrase(bright, { detailed: true })}.`;
+      }
+    }
+    if (ev.isNow) {
+      return { days: 0, isNow: true, dateStr: state.date, lead: '지금', text: cardText, fullText: `지금 ${detailText}.${extraNote}` };
+    }
+    return {
+      days: ev.days,
+      isNow: false,
+      dateStr: ev.dateStr,
+      lead: `${ev.days}일 뒤`,
+      text: cardText,
+      fullText: `${ev.days}일 뒤(${formatDateStr(ev.dateStr, { weekday: false })}) ${detailText}.${extraNote}`,
+      jumpLabel: `${shortDateStr(ev.dateStr)} ${ev.name} 최적일`,
+    };
+  }
+
+  if (t === 'milkyway') {
+    const mw = up.mw;
+    if (!mw) return null;
+    if (mw.isNow) {
+      if (wx && wx.cloud >= 45) {
+        const clear = nextClearForecastNight({ requireMoonless: true });
+        if (clear && clear.days <= 5) {
+          return {
+            days: clear.days,
+            isNow: false,
+            dateStr: clear.dateStr,
+            lead: `${clear.days}일 뒤`,
+            text: '맑고 달 없는 밤',
+            fullText: `천문 조건은 지금도 좋아요. ${clear.days}일 뒤(${formatDateStr(clear.dateStr, { weekday: false })}) 구름 ${clear.cloud}%로 맑은 밤이 예보돼 있어요.`,
+            jumpLabel: `${shortDateStr(clear.dateStr)} 맑은 밤 보기`,
+          };
+        }
+      }
+      return { days: 0, isNow: true, dateStr: state.date, lead: '오늘 밤', text: `${mw.regionLabel} 최적기`, fullText: `오늘 밤이 ${mw.regionLabel} 촬영 최적기예요.` };
+    }
+    return {
+      days: mw.days,
+      isNow: false,
+      dateStr: mw.dateStr,
+      lead: `${mw.days}일 뒤`,
+      text: `${mw.regionLabel} 최적`,
+      fullText: `${mw.days}일 뒤(${formatDateStr(mw.dateStr, { weekday: false })}) 삭 무렵이 ${mw.regionLabel} 촬영 최적기예요.`,
+      jumpLabel: `${shortDateStr(mw.dateStr)} 최적기 보기`,
+    };
+  }
+
+  if (t === 'startrails') {
+    const nm = up.newMoon;
+    const ml = astro.totalMinutes(night.moonlessDark);
+    if (ml >= 180) {
+      if (wx && wx.cloud >= 45) {
+        const clear = nextClearForecastNight({ requireMoonless: true });
+        if (clear) {
+          return {
+            days: clear.days,
+            isNow: false,
+            dateStr: clear.dateStr,
+            lead: `${clear.days}일 뒤`,
+            text: '맑고 달 없는 밤',
+            fullText: `${clear.days}일 뒤(${formatDateStr(clear.dateStr, { weekday: false })}) 구름 ${clear.cloud}%로 맑고 달 없는 밤이 예보돼 있어요.`,
+            jumpLabel: `${shortDateStr(clear.dateStr)} 맑은 밤 보기`,
+          };
+        }
+        if (nm && !nm.isNow) {
+          return {
+            days: nm.days,
+            isNow: false,
+            dateStr: nm.dateStr,
+            lead: `${nm.days}일 뒤`,
+            text: '다음 삭 · 어두운 밤',
+            fullText: `달빛은 이미 적지만 구름이 많아요. 다음 삭은 ${nm.days}일 뒤(${formatDateStr(nm.dateStr, { weekday: false })})예요.`,
+            jumpLabel: `${shortDateStr(nm.dateStr)} 삭 보기`,
+          };
+        }
+      }
+      return { days: 0, isNow: true, dateStr: state.date, lead: '오늘 밤', text: '달 없는 최적기', fullText: '오늘 밤이 달빛 없는 별궤적 촬영 최적기예요.' };
+    }
+    if (!nm) return null;
+    if (nm.isNow) {
+      return { days: 0, isNow: true, dateStr: state.date, lead: '오늘 밤', text: '삭 · 가장 어두운 밤', fullText: '오늘 밤이 삭으로 달빛 없이 가장 어두워요.' };
+    }
+    return {
+      days: nm.days,
+      isNow: false,
+      dateStr: nm.dateStr,
+      lead: `${nm.days}일 뒤`,
+      text: '삭 · 가장 어두운 밤',
+      fullText: `${nm.days}일 뒤(${formatDateStr(nm.dateStr, { weekday: false })}) 삭이 와서 달빛 없이 가장 어두워요.`,
+      jumpLabel: `${shortDateStr(nm.dateStr)} 삭 보기`,
+    };
+  }
+
+  if (t === 'meteor') {
+    const met = useSelected && state.shower
+      ? astro.nextBestMeteor({ dateStr: state.date, lon: state.lon, nightDateOf: nightDateStrAt, showerId: state.shower })
+      : up.meteor;
+    if (!met) return null;
+    const shortName = met.name.replace(/ 유성우$/, '');
+    const sameAsCurrent = analysis.shower && analysis.shower.id === met.id && analysis.shower.daysToPeak > -1.5;
+    if (met.isNow) {
+      return { days: 0, isNow: true, dateStr: state.date, lead: '오늘 밤', text: `${shortName} 극대`, fullText: `오늘 밤이 ${met.name} 극대예요 (ZHR ${met.zhr}).`, inVerdict: sameAsCurrent };
+    }
+    return {
+      days: met.days,
+      isNow: false,
+      dateStr: met.dateStr,
+      lead: `${met.days}일 뒤`,
+      text: `${shortName} 극대`,
+      fullText: `${met.days}일 뒤(${formatDateStr(met.dateStr, { weekday: false })}) ${met.name} 극대예요 (ZHR ${met.zhr}).`,
+      jumpLabel: `${shortDateStr(met.dateStr)} 극대일 보기`,
+      inVerdict: sameAsCurrent,
+    };
+  }
+
+  // 도시 야경
+  if (wx && wx.cloud >= 45) {
+    const clear = nextClearForecastNight({ requireMoonless: false });
+    if (clear) {
+      return {
+        days: clear.days,
+        isNow: false,
+        dateStr: clear.dateStr,
+        lead: `${clear.days}일 뒤`,
+        text: '맑은 저녁 예보',
+        fullText: `${clear.days}일 뒤(${formatDateStr(clear.dateStr, { weekday: false })}) 구름 ${clear.cloud}%로 맑은 야경을 찍기 좋아요.`,
+        jumpLabel: `${shortDateStr(clear.dateStr)} 맑은 날 보기`,
+      };
+    }
+  }
+  const fm = up.fullMoon;
+  if (!fm) return null;
+  if (fm.isNow) {
+    return { days: 0, isNow: true, dateStr: state.date, lead: '오늘 밤', text: '보름달 야경 추천', fullText: '오늘 밤은 블루아워와 보름달 야경을 함께 담기 좋아요.' };
+  }
+  return {
+    days: fm.days,
+    isNow: false,
+    dateStr: fm.dateStr,
+    lead: `${fm.days}일 뒤`,
+    text: '보름달 야경 추천',
+    fullText: `${fm.days}일 뒤(${formatDateStr(fm.dateStr, { weekday: false })}) 보름달과 도시 야경을 함께 담기 좋아요.`,
+    jumpLabel: `${shortDateStr(fm.dateStr)} 보름달 보기`,
+  };
+}
+
 /** 천문 판정에 구름 예보를 반영한다 */
 function judge(t = state.target) {
   const v = verdictData(t);
@@ -511,16 +745,30 @@ function renderTargets() {
     if (!night) return;
     const j = judge(t);
     card.querySelector('.tc-status').innerHTML = `<span class="pill ${j.level}">${j.label}</span><span>${escapeHtml(j.v.short || '')}</span>`;
+    const bestEl = card.querySelector('.tc-best');
+    if (bestEl) {
+      const best = bestDateInfo(t);
+      if (best) {
+        bestEl.classList.toggle('is-now', Boolean(best.isNow));
+        const dateTag = !best.isNow && best.dateStr ? ` <span class="tc-best-date">(${shortDateStr(best.dateStr)})</span>` : '';
+        bestEl.innerHTML = `<strong>${escapeHtml(best.lead)}</strong> ${escapeHtml(best.text)}${dateTag}`;
+        bestEl.hidden = false;
+      } else {
+        bestEl.textContent = '';
+        bestEl.hidden = true;
+      }
+    }
   });
   const wx = nightWeather();
   $('situationHint').textContent = wx
-    ? `카드마다 오늘 밤 조건을 미리 보여 드려요. 예보상 밤 평균 구름 ${Math.round(wx.cloud)}%를 반영했어요.`
-    : '카드마다 오늘 밤 조건을 미리 보여 드려요. 날씨 예보가 없으면 천문 조건만 봐요.';
+    ? `카드마다 오늘 밤 조건과 다가오는 최적 날짜를 미리 보여 드려요. 예보상 밤 평균 구름 ${Math.round(wx.cloud)}%를 반영했어요.`
+    : '카드마다 오늘 밤 조건과 다가오는 최적 날짜를 미리 보여 드려요. 날씨 예보가 없으면 천문 조건만 봐요.';
   $('toSettings').textContent = `${cam.TARGETS[state.target].label} 촬영 설정 보기 →`;
 }
 
 function renderVerdict() {
   const { v, wx, level, label } = judge();
+  const best = bestDateInfo(state.target, { useSelected: true });
   const chips = [];
   const ev = night.events;
   if (night.hasAstroDark && night.darkWindows.length) {
@@ -538,7 +786,11 @@ function renderVerdict() {
   } else if (!weather.rows) {
     chips.push('<button type="button" class="chip chip-action" data-fetch-weather="true">날씨 받아오기</button>');
   }
+  if (best && !best.isNow && best.dateStr && best.jumpLabel) {
+    chips.push(`<button type="button" class="chip chip-action" data-jump-date="${escapeHtml(best.dateStr)}">${escapeHtml(best.jumpLabel)} →</button>`);
+  }
   const lines = [...v.lines];
+  if (best && best.fullText && !best.inVerdict) lines.push(best.fullText);
   if (wx && wx.cloud >= 45 && state.target !== 'city') lines.unshift(`예보상 구름이 많아요 (평균 ${Math.round(wx.cloud)}%). 가장 맑은 때는 ${formatTime(wx.clearest.t)} 무렵 ${Math.round(wx.clearest.cloud)}%예요.`);
   $('verdict').innerHTML = `
     <div class="verdict-head">
@@ -783,6 +1035,17 @@ function renderExtra() {
   }
   if (t === 'planets') {
     const fp = featuredPlanet();
+    const seen = new Set();
+    const upPlanets = (analysis.upcoming?.planetEvents || []).filter((ev) => {
+      if (seen.has(ev.body)) return false;
+      seen.add(ev.body);
+      return true;
+    }).slice(0, 4);
+    const upText = upPlanets.map((ev) => {
+      const kind = ev.kind === 'maxElong' ? '최대 이각' : '가장 밝음';
+      const when = ev.isNow ? '지금' : `${ev.days}일 뒤`;
+      return `${ev.name} ${kind} ${formatDateStr(ev.dateStr, { weekday: false })} (${when})`;
+    }).join(' · ');
     el.innerHTML = `<h2>행성 (눌러서 대상 바꾸기)</h2>
       <div class="table-wrap"><table><thead><tr><th>행성</th><th>잘 보일 때</th><th>방향</th><th>고도</th><th>밝기</th><th>별자리</th></tr></thead><tbody>
       ${analysis.planets.map((p) => `<tr class="${p.visible ? 'pick' : 'dim'} ${fp && fp.body === p.body ? 'selected' : ''}" data-planet="${p.body}" ${p.visible ? 'tabindex="0"' : ''}>
@@ -793,6 +1056,7 @@ function renderExtra() {
         <td class="num">${p.mag != null ? p.mag.toFixed(1) : '—'}</td>
         <td>${p.constellation || '—'}</td></tr>`).join('')}
       </tbody></table></div>
+      ${upText ? `<p class="hint">다가오는 최적기: ${escapeHtml(upText)}</p>` : ''}
       <p class="hint">등급은 숫자가 작을수록 밝아요. 금성 −4, 목성 −2 정도면 박명 속에서도 쉽게 보여요.</p>`;
     el.querySelectorAll('tr.pick').forEach((tr) => {
       const pick = () => { state.planet = tr.dataset.planet; state.selected = bestTime(); state.userTime = false; renderAll(); };
@@ -1168,6 +1432,9 @@ function bind() {
     renderContext();
     $('gpsStatus').textContent = `‘${name}’을(를) 저장했어요.`;
   });
+  $('date').addEventListener('click', (e) => {
+    try { e.currentTarget.showPicker?.(); } catch { /* 미지원 브라우저 또는 이미 열림 */ }
+  });
   $('date').addEventListener('change', (e) => {
     if (!e.target.value) return;
     state.date = e.target.value;
@@ -1262,6 +1529,13 @@ function bind() {
     goToPage(Number(b.dataset.goto));
   }));
   document.addEventListener('click', (e) => {
+    const jumpBtn = e.target.closest && e.target.closest('[data-jump-date]');
+    if (jumpBtn && /^\d{4}-\d{2}-\d{2}$/.test(jumpBtn.dataset.jumpDate)) {
+      hapticTap('LIGHT');
+      state.date = jumpBtn.dataset.jumpDate;
+      recompute();
+      return;
+    }
     const wxBtn = e.target.closest && e.target.closest('[data-fetch-weather="true"]');
     if (wxBtn) {
       hapticTap('LIGHT');
