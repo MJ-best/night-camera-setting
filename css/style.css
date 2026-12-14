@@ -39,14 +39,21 @@
 * { box-sizing: border-box; }
 html {
   -webkit-text-size-adjust: 100%;
+  width: 100%;
+  max-width: 100%;
   height: 100%;
+  overflow: hidden;
+  overflow-x: clip;
   background: var(--bg);
 }
 body {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
   height: 100%;
   height: 100dvh;
   overflow: hidden;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font: 15px/1.55 var(--font-body);
@@ -139,7 +146,7 @@ html.nv-green img {
 
 /* ── 상단 ── */
 /* ── 앱 프레임 ── */
-.app { display: flex; flex-direction: column; height: 100%; }
+.app { display: flex; flex-direction: column; width: 100%; max-width: 100%; height: 100%; overflow: hidden; }
 .topbar {
   flex: none;
   z-index: 20;

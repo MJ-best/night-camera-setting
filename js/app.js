@@ -1613,6 +1613,22 @@ function bind() {
       renderTimelinePanel();
     }, 120);
   });
+
+  const resetRootScroll = () => {
+    if (window.scrollX !== 0) window.scrollTo(0, window.scrollY);
+    if (document.documentElement.scrollLeft !== 0) document.documentElement.scrollLeft = 0;
+    if (document.body.scrollLeft !== 0) document.body.scrollLeft = 0;
+  };
+  window.addEventListener('scroll', resetRootScroll, { passive: true });
+  window.visualViewport?.addEventListener('scroll', resetRootScroll, { passive: true });
+  window.visualViewport?.addEventListener('resize', resetRootScroll, { passive: true });
+  document.addEventListener('focusin', (e) => {
+    if (!e.target?.closest?.('input, select, textarea')) return;
+    resetRootScroll();
+    requestAnimationFrame(resetRootScroll);
+    setTimeout(resetRootScroll, 80);
+    setTimeout(resetRootScroll, 250);
+  });
 }
 
 function isSetupSheetOpen() {
